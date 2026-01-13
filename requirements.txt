@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pandas
+scikit-learn
+joblib
+prometheus-client
+shap
+python-dotenv
+mysql-connector-python

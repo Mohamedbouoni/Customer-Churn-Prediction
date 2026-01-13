@@ -1,0 +1,130 @@
+services:
+  # Data preprocessing step
+  preprocess:
+    build:
+      context: .
+      dockerfile: Dockerfile.train
+    container_name: churn_preprocess
+    volumes:
+      - ./data:/app/data
+      - ./app/model:/app/app/model
+    command: [ "python", "app/data_preprocessing.py" ]
+    networks:
+      - ml-network
+
+  # Model training step
+  trainer:
+    build:
+      context: .
+      dockerfile: Dockerfile.train
+    container_name: churn_trainer
+    depends_on:
+      - preprocess
+    volumes:
+      - ./data:/app/data
+      - ./app/model:/app/app/model
+    command: [ "python", "app/train_model.py" ]
+    networks:
+      - ml-network
+
+  # MySQL Database for predictions
+  mysql:
+    image: mysql:8.0
+    container_name: churn_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: mlplatform_root_2024
+      MYSQL_DATABASE: ml_platform
+      MYSQL_USER: mluser
+      MYSQL_PASSWORD: mlpass_2024
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - ml-network
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost" ]
+      timeout: 20s
+      retries: 10
+
+  # Python ML Service (internal only - port 8001)
+  ml-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: churn_ml_service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      trainer:
+        condition: service_completed_successfully
+    expose:
+      - "8001"
+    volumes:
+      - ./app/model:/app/app/model:rw
+    environment:
+      - ENV=production
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=ml_platform
+      - MYSQL_USER=mluser
+      - MYSQL_PASSWORD=mlpass_2024
+    command: [ "uvicorn", "app.predict_api:app", "--host", "0.0.0.0", "--port", "8001" ]
+    networks:
+      - ml-network
+
+  # Rust API Gateway (public endpoint - port 3000)
+  rust-api:
+    build:
+      context: ./rust-api
+      dockerfile: Dockerfile
+    container_name: churn_rust_api
+    depends_on:
+      - ml-service
+    ports:
+      - "3000:3000"
+    environment:
+      - ML_SERVICE_URL=http://ml-service:8001
+      - DATABASE_URL=mysql://mluser:mlpass_2024@mysql:3306/ml_platform
+      - RATE_LIMIT_RPM=100
+      - LOG_LEVEL=info
+    networks:
+      - ml-network
+
+  # Prometheus monitoring
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: churn_prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    networks:
+      - ml-network
+
+  # Frontend (connects to Rust API)
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:3000
+    container_name: churn_frontend
+    depends_on:
+      - rust-api
+    ports:
+      - "8080:80"
+    networks:
+      - ml-network
+
+networks:
+  ml-network:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  mysql-data:

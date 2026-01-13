@@ -1,0 +1,62 @@
+# NGINX Ingress Controller Configuration
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ml-platform-ingress
+  namespace: ml-platform
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    # Rate limiting (Creative security feature!)
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
+spec:
+  ingressClassName: nginx
+  rules:
+  # Main application routes
+  - http:
+      paths:
+      # Frontend
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend
+            port:
+              number: 80
+      # Rust API endpoints
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: rust-api
+            port:
+              number: 3000
+      # Prometheus (optional - for debugging)
+      - path: /prometheus
+        pathType: Prefix
+        backend:
+          service:
+            name: prometheus
+            port:
+              number: 9090
+      # Grafana dashboards
+      - path: /grafana
+        pathType: Prefix
+        backend:
+          service:
+            name: grafana
+            port:
+              number: 3001
+---
+# TLS/SSL Certificate (Optional - uncomment to enable HTTPS)
+# apiVersion: v1
+# kind: Secret
+# metadata:
+#   name: ml-platform-tls
+#   namespace: ml-platform
+# type: kubernetes.io/tls
+# data:
+#   tls.crt: <base64-encoded-cert>
+#   tls.key: <base64-encoded-key>

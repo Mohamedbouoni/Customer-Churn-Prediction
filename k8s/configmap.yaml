@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ml-platform-config
+  namespace: ml-platform
+data:
+  # ML Service Configuration
+  ML_SERVICE_URL: "http://ml-service:8001"
+  ENV: "production"
+  LOG_LEVEL: "info"
+  
+  # Rust API Configuration
+  RATE_LIMIT_RPM: "100"
+  
+  # Prometheus Configuration
+  PROMETHEUS_URL: "http://prometheus:9090"
+  
+  # Grafana Configuration
+  GRAFANA_URL: "http://grafana:3001"
